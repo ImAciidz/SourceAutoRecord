@@ -274,8 +274,21 @@ DETOUR(EngineDemoRecorder::StopRecording) {
 	auto result = EngineDemoRecorder::StopRecording(thisptr);
 
 	if (engine->demorecorder->isRecordingDemo) {
-		std::string demoName = engine->demorecorder->GetDemoFilename();
-		if (!AddDemoChecksum(demoName.c_str())) {
+		std::string demoName;
+		if (!engine->demorecorder->currentDemo.empty()) {
+			demoName = engine->demorecorder->GetDemoFilename();
+		} else if (engine->demorecorder->m_szDemoBaseName[0]) {
+			// On disconnect, Engine::Disconnect runs session->Ended() (which clears
+			// currentDemo) before the engine stops the recording. Rebuild the name
+			// the same way the level-transition path does, rather than appending
+			// the checksum to "<gamedir>/.dem".
+			demoName = std::string(engine->GetGameDirectory()) + "/" + engine->demorecorder->m_szDemoBaseName;
+			if (engine->demorecorder->lastDemoNumber > 1) {
+				demoName += std::string("_") + std::to_string(engine->demorecorder->lastDemoNumber);
+			}
+			demoName += ".dem";
+		}
+		if (!demoName.empty() && !AddDemoChecksum(demoName.c_str())) {
 			// TODO: report failure?
 		}
 	}
