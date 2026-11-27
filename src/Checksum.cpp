@@ -14,6 +14,7 @@
 #include <algorithm>
 #include <string>
 #include <thread>
+#include <atomic>
 #include <map>
 #include <filesystem>
 #include <mutex>
@@ -328,6 +329,9 @@ struct VpkInternalData {
 
 static std::vector<VpkInternalData> g_vpkInternals;
 static std::thread g_vpkThread;
+// Set on unload so the checksum workers stop early; they must be joined, not
+// detached, before the module is freed.
+static std::atomic<bool> g_cancelChecksums{false};
 
 static bool parseVpkDirectoryTree(const std::string &vpkPath, VpkInternalData *out) {
 	FILE *fp = fopen(vpkPath.c_str(), "rb");
@@ -425,14 +429,16 @@ static bool parseVpkDirectoryTree(const std::string &vpkPath, VpkInternalData *o
 }
 
 ON_EVENT(SAR_UNLOAD) {
+	g_cancelChecksums = true;
 	for (size_t i = 0; i < NUM_FILE_SUM_THREADS; ++i) {
-		if (g_sumthreads[i].joinable()) g_sumthreads[i].detach();
+		if (g_sumthreads[i].joinable()) g_sumthreads[i].join();
 	}
-	if (g_vpkThread.joinable()) g_vpkThread.detach();
+	if (g_vpkThread.joinable()) g_vpkThread.join();
 }
 
 static void calcFileSums(std::map<std::string, uint32_t> *out, std::vector<std::string> paths) {
 	for (auto &path : paths) {
+		if (g_cancelChecksums) return;
 		uint32_t sum = 0; // if error, just use 0
 
 		FILE *fp = fopen(path.c_str(), "rb");  // Open for binary reading
@@ -447,6 +453,7 @@ static void calcFileSums(std::map<std::string, uint32_t> *out, std::vector<std::
 
 static void calcVpkInternals(std::vector<std::string> vpkPaths) {
 	for (auto &vpkPath : vpkPaths) {
+		if (g_cancelChecksums) return;
 		uint32_t wholeFileCrc = 0;
 		FILE *fp = fopen(vpkPath.c_str(), "rb");
 		if (fp) {
@@ -472,6 +479,7 @@ static void calcVpkInternals(std::vector<std::string> vpkPaths) {
 }
 
 static void initFileSums() {
+	g_cancelChecksums = false;
 	std::vector<std::string> vpkDirPaths;
 	std::vector<std::string> paths;
 	try {

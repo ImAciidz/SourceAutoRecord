@@ -7,9 +7,8 @@
 #include "Modules/Console.hpp"
 #include "Modules/Module.hpp"
 #include "Plugin.hpp"
+#include "Utils/StoppableThread.hpp"
 #include "Variable.hpp"
-
-#include <thread>
 
 #define SAR_BUILT __TIME__ " " __DATE__
 
@@ -24,8 +23,9 @@ public:
 	Game *game;
 
 private:
-	std::thread findPluginThread;
+	StoppableThread findPluginThread;
 	bool unloading;
+	bool unloadEventFired;
 
 public:
 	virtual bool Load(CreateInterfaceFn interfaceFactory, CreateInterfaceFn gameServerFactory);
@@ -52,6 +52,8 @@ public:
 
 	bool GetPlugin();
 	void SearchPlugin();
+	// Triggers Event::SAR_UNLOAD once, however unloading was started
+	void FireUnloadEvent();
 };
 
 extern SAR sar;

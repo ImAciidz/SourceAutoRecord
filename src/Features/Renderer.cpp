@@ -145,14 +145,22 @@ static struct
 	std::atomic<bool> workerFailedToStart;
 } g_render;
 
-ON_EVENT(SAR_UNLOAD) {
-	if (g_render.worker.joinable()) g_render.worker.detach();
-}
-
 static inline void msgStopRender(bool error) {
 	std::lock_guard<std::mutex> lock(g_render.workerUpdateLock);
 	g_render.workerMsg.store(error ? WorkerMsg::STOP_RENDERING_ERROR : WorkerMsg::STOP_RENDERING_REQUESTED);
 	g_render.workerUpdate.notify_all();
+}
+
+// The worker must not outlive SAR: finish any render in progress (this also
+// writes out the file) and join it. The worker's wait has no predicate, so keep
+// re-sending the stop until it has actually finished.
+ON_EVENT(SAR_UNLOAD) {
+	if (!g_render.worker.joinable()) return;
+	while (g_render.isRendering.load()) {
+		msgStopRender(false);
+		std::this_thread::sleep_for(std::chrono::milliseconds(10));
+	}
+	g_render.worker.join();
 }
 
 // Utilities {{{

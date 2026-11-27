@@ -12,6 +12,16 @@ std::vector<Variable *> &Variable::GetList() {
 	return list;
 }
 
+// Change callbacks SAR has added to the game's own cvars. These must be removed
+// before SAR unloads, or the game calls into the freed module the next time the
+// cvar changes. Tracked separately from the Variable objects: a Variable that
+// gets reassigned (e.g. `x = Variable("x")` after CVAR_HOOK_AND_CALLBACK(x))
+// loses its own record of the callback.
+static std::vector<std::pair<ConVar *, FnChangeCallback_t>> &gameCvarCallbacks() {
+	static std::vector<std::pair<ConVar *, FnChangeCallback_t>> list;
+	return list;
+}
+
 Variable::Variable()
 	: ptr(nullptr)
 	, originalFlags(0)
@@ -68,6 +78,15 @@ void Variable::Realloc() {
 }
 void Variable::AddCallBack(FnChangeCallback_t callback) {
 	if (callback != nullptr) {
+		if (this->isReference) {
+			// A game cvar: removed by value in ClearAllCallbacks. (Restoring a
+			// snapshot of the vector is unsafe here: Append may realloc and free
+			// the snapshot's memory.)
+			if (!this->ThisPtr()) return;
+			this->ThisPtr()->m_fnChangeCallback.Append(callback);
+			gameCvarCallbacks().push_back({this->ThisPtr(), callback});
+			return;
+		}
 		this->originalCallbacks = this->ThisPtr()->m_fnChangeCallback;
 		this->ThisPtr()->m_fnChangeCallback.Append(callback);
 		this->hasCustomCallback = true;
@@ -177,6 +196,17 @@ bool Variable::operator!() {
 	return this->ptr == nullptr;
 }
 void Variable::ClearAllCallbacks() {
+	for (auto &[cvar, callback] : gameCvarCallbacks()) {
+		auto &callbacks = cvar->m_fnChangeCallback;
+		for (int i = callbacks.m_Size - 1; i >= 0; --i) {
+			if (callbacks.m_pElements[i] != callback) continue;
+			std::memmove(&callbacks.m_pElements[i], &callbacks.m_pElements[i + 1], (callbacks.m_Size - i - 1) * sizeof(FnChangeCallback_t));
+			--callbacks.m_Size;
+			break;
+		}
+	}
+	gameCvarCallbacks().clear();
+
 	for (auto var : Variable::GetList()) {
 		if (var->hasCustomCallback) {
 			var->ThisPtr()->m_fnChangeCallback = var->originalCallbacks;

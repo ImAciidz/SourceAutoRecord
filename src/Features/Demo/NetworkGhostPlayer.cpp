@@ -349,7 +349,9 @@ NetworkManager::NetworkManager()
 }
 
 void NetworkManager::Connect(sf::IpAddress ip, unsigned short int port, bool spectator) {
-	std::thread connectionThread([this, ip, port, spectator]() {
+	// The previous attempt must have finished before we reuse the thread object
+	if (this->connectionThread.joinable() && this->connectionThread.get_id() != std::this_thread::get_id()) this->connectionThread.join();
+	this->connectionThread = std::thread([this, ip, port, spectator]() {
 		if (this->tcpSocket.connect(ip, port, sf::seconds(5)) != sf::Socket::Status::Done) {
 			toastHud.AddToast(GHOST_TOAST_TAG, Utils::ssprintf("Connection timed out! Cannot connect to the server at %s:%d", ip.toString().c_str(), port));
 			return;
@@ -436,15 +438,15 @@ void NetworkManager::Connect(sf::IpAddress ip, unsigned short int port, bool spe
 		this->isConnected = true;
 		this->runThread = true;
 		this->waitForRunning.notify_one();
+		// A previous session's network thread exits once disconnected
+		if (this->networkThread.joinable()) this->networkThread.join();
 		this->networkThread = std::thread(&NetworkManager::RunNetwork, this);
-		this->networkThread.detach();
 
 		if (ghost_net_dump.GetBool()) {
 			startNetDump();
 			addToNetDump("connect", Utils::ssprintf("%s:%d", ip.toString().c_str(), port).c_str());
 		}
 	});
-	connectionThread.detach();
 }
 
 void NetworkManager::Disconnect() {
@@ -480,6 +482,23 @@ void NetworkManager::Disconnect() {
 			toastHud.AddToast(GHOST_TOAST_TAG, "You have been disconnected");
 		});
 	}
+}
+
+void NetworkManager::StopThreads() {
+	auto self = std::this_thread::get_id();
+	// A connection attempt can still start the network thread, so finish it first
+	if (this->connectionThread.joinable() && this->connectionThread.get_id() != self) this->connectionThread.join();
+	this->Disconnect();
+	// Wake the network thread even if it is paused (runThread == false), so it
+	// sees isConnected == false and exits
+	{
+		// same (file-scope) lock as RunNetwork's wait, so the wakeup can't be missed
+		std::lock_guard<std::mutex> lck(mutex);
+		this->isConnected = false;
+		this->runThread = true;
+	}
+	this->waitForRunning.notify_all();
+	if (this->networkThread.joinable() && this->networkThread.get_id() != self) this->networkThread.join();
 }
 
 void NetworkManager::StopServer() {

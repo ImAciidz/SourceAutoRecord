@@ -30,6 +30,9 @@ EXPOSE_SINGLE_INTERFACE_GLOBALVAR(SAR, IServerPluginCallbacks, INTERFACEVERSION_
 
 
 bool SAR::Load(CreateInterfaceFn interfaceFactory, CreateInterfaceFn gameServerFactory) {
+	this->unloading = false;
+	this->unloadEventFired = false;
+
 	console = new Console();
 	if (!console->Init())
 		return false;
@@ -199,20 +202,31 @@ bool SAR::GetPlugin() {
 	return false;
 }
 void SAR::SearchPlugin() {
-	this->findPluginThread = std::thread([this]() {
-		GO_THE_FUCK_TO_SLEEP(1000);
+	this->findPluginThread.Start([this](StoppableThread &self) {
+		if (!self.SleepFor(std::chrono::milliseconds(1000))) return;  // unloading
 		if (this->GetPlugin()) {
 			this->plugin->ptr->m_bDisable = true;
 		} else {
 			console->DevWarning("SAR: Failed to find SAR in the plugin list!\nTry again with \"plugin_load\".\n");
 		}
 	});
-	this->findPluginThread.detach();
+}
+
+void SAR::FireUnloadEvent() {
+	if (this->unloadEventFired) return;
+	this->unloadEventFired = true;
+	Event::Trigger<Event::SAR_UNLOAD>({});
 }
 
 void SAR::Unload() {
 	if (unloading) return;
 	unloading = true;
+
+	// sar_exit can be run directly, without going through Engine::SafeUnload;
+	// the SAR_UNLOAD handlers stop SAR's worker threads, which must not outlive
+	// the module.
+	this->FireUnloadEvent();
+	this->findPluginThread.Stop();
 
 	curl_global_cleanup();
 	if (statsCounter) {
@@ -220,7 +234,7 @@ void SAR::Unload() {
 		statsCounter->ExportToFile(sar_statcounter_filePath.GetString());
 	}
 
-	networkManager.Disconnect();
+	networkManager.StopThreads();
 
 	Variable::ClearAllCallbacks();
 

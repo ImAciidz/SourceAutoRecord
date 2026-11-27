@@ -1,7 +1,9 @@
 #include "SeasonalASCII.hpp"
 
+#include "Event.hpp"
 #include "Variable.hpp"
 #include "Modules/Console.hpp"
+#include "Utils/StoppableThread.hpp"
 
 #include <ctime>
 
@@ -57,7 +59,7 @@ static std::vector<SeasonalASCIIArt> g_seasonalAsciiArts = {
 #undef AQUA
 
 
-static std::thread g_prideThread;
+static StoppableThread g_prideThread;
 
 // is it time?!
 bool SeasonalASCIIArt::IsItTimeForIt() {
@@ -79,12 +81,15 @@ bool SeasonalASCIIArt::IsItTimeForIt() {
 void SeasonalASCII::Init() {
 	auto asciiArt = GetCurrentArt();
 	if (asciiArt != nullptr) {
-		g_prideThread = std::thread([](SeasonalASCIIArt* art) {
-			GO_THE_FUCK_TO_SLEEP(3000);
-			art->Display();
-		}, asciiArt);
-		g_prideThread.detach();
+		g_prideThread.Start([asciiArt](StoppableThread &self) {
+			if (!self.SleepFor(std::chrono::milliseconds(3000))) return;  // unloading
+			asciiArt->Display();
+		});
 	}
+}
+
+ON_EVENT(SAR_UNLOAD) {
+	g_prideThread.Stop();
 }
 
 SeasonalASCIIArt *SeasonalASCII::GetCurrentArt() {

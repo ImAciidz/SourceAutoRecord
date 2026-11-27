@@ -127,6 +127,7 @@ public:
 	std::unordered_map<uint32_t, std::shared_ptr<VoiceStream>> voiceStreams;
 
 	std::thread networkThread;
+	std::thread connectionThread;
 	std::condition_variable waitForRunning;
 
 	sf::Clock pingClock;
@@ -159,6 +160,8 @@ public:
 
 	void Connect(sf::IpAddress ip, unsigned short int port, bool spectator);
 	void Disconnect();
+	// Disconnects and waits for the network threads to exit (before SAR unloads)
+	void StopThreads();
 	void StopServer();
 	void PauseNetwork();
 	void ResumeNetwork();
