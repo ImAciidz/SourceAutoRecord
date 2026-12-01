@@ -416,10 +416,12 @@ void InterpolateDemoCommand_Detour(void *thisptr, int slot, int target_tick, Dem
 			float main_dist = (main_pos - prev_cam).SquaredLength();
 			float linked_dist = (linked_pos - prev_cam).SquaredLength();
 			if (linked_dist < main_dist) {
-				// we're closer to the linked portal - swap them
+				// we're closer to the linked portal - swap them (and their normals,
+				// which are picked by entity below)
 				ClientEnt *tmp = linked;
 				linked = portal_ent;
 				portal_ent = tmp;
+				std::swap(portal_norm, linked_norm);
 			}
 		}
 
