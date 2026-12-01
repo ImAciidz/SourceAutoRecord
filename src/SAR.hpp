@@ -26,6 +26,9 @@ private:
 	StoppableThread findPluginThread;
 	bool unloading;
 	bool unloadEventFired;
+	// Unload queued "plugin_unload", which hasn't run yet: the module (and this
+	// object) stays loaded until it does
+	bool unloadPending;
 
 public:
 	virtual bool Load(CreateInterfaceFn interfaceFactory, CreateInterfaceFn gameServerFactory);

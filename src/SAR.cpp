@@ -30,6 +30,18 @@ EXPOSE_SINGLE_INTERFACE_GLOBALVAR(SAR, IServerPluginCallbacks, INTERFACEVERSION_
 
 
 bool SAR::Load(CreateInterfaceFn interfaceFactory, CreateInterfaceFn gameServerFactory) {
+	// sar_exit queues the plugin_unload a few ticks later. Loading SAR before
+	// that runs gets this same, half-unloaded copy of the module, and starting
+	// it again crashes (e.g. in HudElement::IndexAll). Refuse instead; the
+	// engine then drops its new reference and the queued unload goes ahead.
+	if (this->unloadPending) {
+		Console tmp;
+		if (tmp.Init()) {
+			tmp.Warning("SAR is still unloading. Wait a moment, then load it again.\n");
+		}
+		return false;
+	}
+
 	this->unloading = false;
 	this->unloadEventFired = false;
 
@@ -219,7 +231,11 @@ void SAR::FireUnloadEvent() {
 }
 
 void SAR::Unload() {
-	if (unloading) return;
+	if (unloading) {
+		// The engine's plugin_unload, queued below: the module is freed next
+		this->unloadPending = false;
+		return;
+	}
 	unloading = true;
 
 	// sar_exit can be run directly, without going through Engine::SafeUnload;
@@ -251,6 +267,7 @@ void SAR::Unload() {
 		// SAR has to unhook CEngine some ticks before unloading the module
 		auto unload = std::string("plugin_unload ") + std::to_string(sar.plugin->index);
 		engine->SendToCommandBuffer(unload.c_str(), SAFE_UNLOAD_TICK_DELAY);
+		this->unloadPending = true;
 	}
 
 	if (sar.modules) {
